@@ -700,6 +700,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682"
 
 [[package]]
+name = "jpeg-decoder"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "00810f1d8b74be64b13dbf3db89ac67740615d6c891f0e7b6179326533011a07"
+
+[[package]]
 name = "js-sys"
 version = "0.3.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -946,7 +952,7 @@ dependencies = [
 [[package]]
 name = "pdf"
 version = "0.10.0"
-source = "git+ssh://git@github.com/s3bk/pdf.git?branch=master#c9d39f2b4e4ad71fb06162affe54e6599edea9e2"
+source = "git+https://github.com/pdf-rs/pdf#2f265c2d345e23b666c023801181e0fc54c2ad18"
 dependencies = [
  "aes",
  "bitflags 2.13.2",
@@ -959,6 +965,7 @@ dependencies = [
  "indexmap 2.14.2",
  "istring 0.3.4",
  "itertools 0.13.0",
+ "jpeg-decoder",
  "libflate",
  "log",
  "md5",
@@ -984,7 +991,7 @@ dependencies = [
 [[package]]
 name = "pdf_derive"
 version = "0.3.0"
-source = "git+ssh://git@github.com/s3bk/pdf.git?branch=master#c9d39f2b4e4ad71fb06162affe54e6599edea9e2"
+source = "git+https://github.com/pdf-rs/pdf#2f265c2d345e23b666c023801181e0fc54c2ad18"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1003,7 +1010,7 @@ dependencies = [
 [[package]]
 name = "pdf_render"
 version = "0.2.0"
-source = "git+ssh://git@github.com/s3bk/pdf_render.git?branch=vello#776a72150e724617f768eeb496dc48b96635010f"
+source = "git+https://github.com/s3bk/pdf_render.git?branch=vello#832621b2dec5fe238671b43aeb390fe6bee3245b"
 dependencies = [
  "custom_debug_derive",
  "flate2",
@@ -1012,7 +1019,7 @@ dependencies = [
  "image",
  "instant",
  "istring 0.4.7",
- "itertools 0.13.0",
+ "itertools 0.10.5",
  "log",
  "once_cell",
  "pathfinder_color",
@@ -1028,10 +1035,10 @@ dependencies = [
 [[package]]
 name = "pdf_text"
 version = "0.1.0"
-source = "git+ssh://git@github.com/s3bk/pdf_text.git?branch=master#7d09ad35591b2c7930a9dced2e9dbda3b00f57e9"
+source = "git+https://github.com/s3bk/pdf_text.git?branch=master#9f0fb4645fa9ad751d78b30b7ba3a343a7d51f02"
 dependencies = [
  "font",
- "itertools 0.13.0",
+ "itertools 0.10.5",
  "log",
  "ordered-float",
  "pathfinder_color",

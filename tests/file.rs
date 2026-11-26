@@ -48,8 +48,7 @@ fn a_subset_names_the_pages_of_the_file() {
         pdf2md::to_markdown_file(&path, &comments(), Some(&[2])).expect("cannot convert");
     assert_eq!(count, 3);
     assert_eq!(
-        md,
-        "<!-- page 2 -->\n\nContents of page 2\n",
+        md, "<!-- page 2 -->\n\nContents of page 2\n",
         "one page, named by its number in the file"
     );
 }
@@ -60,11 +59,10 @@ fn a_scattered_subset_comes_out_in_page_order() {
         eprintln!("skipping: no samples");
         return;
     };
-    let (_, md) = pdf2md::to_markdown_file(&path, &comments(), Some(&[3, 1, 1]))
-        .expect("cannot convert");
+    let (_, md) =
+        pdf2md::to_markdown_file(&path, &comments(), Some(&[3, 1, 1])).expect("cannot convert");
     assert_eq!(
-        md,
-        "<!-- page 1 -->\n\nContents of page 1\n\n<!-- page 3 -->\n\nContents of page 3\n",
+        md, "<!-- page 1 -->\n\nContents of page 1\n\n<!-- page 3 -->\n\nContents of page 3\n",
         "sorted, a repeated page read once, no break between them"
     );
 }

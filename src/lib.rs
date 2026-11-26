@@ -1,7 +1,9 @@
 //! PDF → Markdown.
 //!
 //! The heavy lifting (page interpretation, text spans, line/paragraph/table
-//! segmentation) is done by [`pdf_text`]; this crate turns its [`Flow`] into
+//! segmentation) is done by [`pdf_text`]; [`blocks`] puts the pages together
+//! into a document (running headers dropped, paragraphs and tables joined
+//! across page breaks, heading levels graded) and this crate turns that into
 //! Markdown.
 //!
 //! ```no_run
@@ -11,13 +13,13 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
-use std::fmt::Write;
+mod blocks;
 
 use pdf::backend::Backend;
 use pdf::file::CachedFile;
 use pdf::object::{Page, Resolve};
 use pdf::PdfError;
-use pdf_text::entry::{Flow, Run, RunType, TableRun};
+use pdf_text::entry::{Flow, Run};
 
 pub use pdf_text::entry::{Line, Word};
 
@@ -46,6 +48,12 @@ pub struct Options {
     pub max_heading_level: u8,
     /// Join words split by a line-end hyphen ("exam-" / "ple").
     pub dehyphenate: bool,
+    /// Join a paragraph, heading or table that a page break cut in two. A
+    /// page break inside a paragraph is not a break in the text, so no page
+    /// mark is written at such a boundary (a `<!-- page N -->` comment is,
+    /// when `page_comments` is on). Turn this off to keep every page's text
+    /// as it was extracted, one block per page.
+    pub merge_pages: bool,
 }
 
 impl Default for Options {
@@ -56,15 +64,20 @@ impl Default for Options {
             first_page: 1,
             max_heading_level: 3,
             dehyphenate: true,
+            merge_pages: true,
         }
     }
 }
 
 /// Convert every page of `file` to one Markdown document.
-pub fn to_markdown<B: Backend>(file: &CachedFile<B>, options: &Options) -> Result<String, PdfError> {
+pub fn to_markdown<B: Backend>(
+    file: &CachedFile<B>,
+    options: &Options,
+) -> Result<String, PdfError> {
     let pages = to_flows(file)?;
     Ok(flows_to_markdown(&pages, options))
 }
+
 /// Convert a PDF on disk, optionally only the pages listed in `pages`
 /// (1-based; `None` = all, unsorted and repeated numbers are fine).
 ///
@@ -84,42 +97,20 @@ pub fn to_markdown_file(
     };
     // Heading levels are judged against the body size of the whole document,
     // so the yardstick is measured over every page, not the chosen ones.
-    let body = body_height(&flows);
-    let mut out = String::new();
-    let mut first = true;
-    for nr in pages.iter().copied().collect::<std::collections::BTreeSet<_>>() {
-        let Some(flow) = nr.checked_sub(1).and_then(|i| flows.get(i as usize)) else {
-            continue;
-        };
-        if !first {
-            page_break_between(&mut out, options.page_break);
-        }
-        first = false;
-        if options.page_comments {
-            let _ = writeln!(out, "<!-- page {nr} -->\n");
-        }
-        flow_to_markdown(&mut out, flow, body, options);
-    }
-    let mut s = out.trim_end().to_string();
-    if !s.is_empty() {
-        s.push('\n');
-    }
-    Ok((total, s))
-}
-
-/// The break `flows_to_markdown` puts between two pages.
-fn page_break_between(out: &mut String, kind: PageBreak) {
-    if let PageBreak::None = kind {
-        return;
-    }
-    if !out.is_empty() && !out.ends_with("\n\n") {
-        out.push_str(if out.ends_with('\n') { "\n" } else { "\n\n" });
-    }
-    match kind {
-        PageBreak::Rule => out.push_str("---\n\n"),
-        PageBreak::Html => out.push_str("<div style=\"page-break-after: always\"></div>\n\n"),
-        PageBreak::None => {}
-    }
+    let chosen: Vec<(usize, &Flow)> = pages
+        .iter()
+        .copied()
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .filter_map(|nr| {
+            nr.checked_sub(1)
+                .and_then(|i| flows.get(i as usize))
+                .map(|flow| (nr as usize, flow))
+        })
+        .collect();
+    let blocks = blocks::build(&chosen, options);
+    let numbers: Vec<usize> = chosen.iter().map(|(nr, _)| *nr).collect();
+    Ok((total, blocks::render(&blocks, &numbers, options)))
 }
 
 /// Convert a single page.
@@ -143,7 +134,13 @@ pub fn to_flows<B: Backend>(file: &CachedFile<B>) -> Result<Vec<Flow>, PdfError>
     let cache = pdf_text::new_trace_cache();
     for page in file.pages() {
         let page = page?;
-        pages.push(pdf_text::run_cached(file, &page, &resolver, &mut document, &cache)?);
+        pages.push(pdf_text::run_cached(
+            file,
+            &page,
+            &resolver,
+            &mut document,
+            &cache,
+        )?);
     }
     Ok(pages)
 }
@@ -185,280 +182,25 @@ pub fn prepare() {
 
 /// Render already extracted pages as Markdown.
 pub fn flows_to_markdown(pages: &[Flow], options: &Options) -> String {
-    let body = body_height(pages);
-    let mut out = String::new();
-    for (i, flow) in pages.iter().enumerate() {
-        if i > 0 {
-            page_break_between(&mut out, options.page_break);
-        }
-        if options.page_comments {
-            let _ = writeln!(out, "<!-- page {} -->\n", i + options.first_page);
-        }
-        flow_to_markdown(&mut out, flow, body, options);
-    }
-    let mut s = out.trim_end().to_string();
-    s.push('\n');
-    s
-}
-
-/// The most common glyph height of body text: the yardstick for heading sizes.
-/// `0.0` when the document has no paragraphs at all.
-fn body_height(pages: &[Flow]) -> f32 {
-    let mut heights: Vec<f32> = pages
-        .iter()
-        .flat_map(|flow| flow.runs.iter())
-        .filter(|run| matches!(run.kind, RunType::Paragraph | RunType::ParagraphContinuation))
-        .flat_map(|run| run.lines.iter())
-        .flat_map(|line| line.words.iter())
-        .map(|w| w.rect.h)
-        .filter(|h| h.is_finite() && *h > 0.0)
-        .collect();
-    if heights.is_empty() {
-        return 0.0;
-    }
-    heights.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    heights[heights.len() / 2]
-}
-
-fn flow_to_markdown(out: &mut String, flow: &Flow, body: f32, options: &Options) {
-    let mut para = String::new();
-
-    fn flush(para: &mut String, out: &mut String) {
-        let text = para.trim();
-        if !text.is_empty() {
-            out.push_str(text);
-            out.push_str("\n\n");
-        }
-        para.clear();
-    }
-
-    for run in &flow.runs {
-        match &run.kind {
-            RunType::Paragraph => {
-                flush(&mut para, out);
-                para = run_text(run, options);
-            }
-            RunType::ParagraphContinuation => {
-                let text = run_text(run, options);
-                if text.is_empty() {
-                    continue;
-                }
-                if para.is_empty() {
-                    para = text;
-                } else {
-                    para.push(' ');
-                    para.push_str(text.trim());
-                }
-            }
-            RunType::Header => {
-                flush(&mut para, out);
-                let text = run_text(run, options);
-                if text.is_empty() {
-                    continue;
-                }
-                let level = heading_level(run, body, options.max_heading_level);
-                for _ in 0..level {
-                    out.push('#');
-                }
-                out.push(' ');
-                out.push_str(text.trim());
-                out.push_str("\n\n");
-            }
-            RunType::Table(table) => {
-                flush(&mut para, out);
-                // The line splitter calls anything with wide gaps a table;
-                // that includes formulas and stray lines, which render better
-                // as text. A real table needs a second row and a second
-                // column.
-                let rows = table_rows(table);
-                if rows.len() < 2 || table.columns < 2 {
-                    let text = table_text(table);
-                    if !text.is_empty() {
-                        out.push_str(&text);
-                        out.push_str("\n\n");
-                    }
-                } else {
-                    write_table(out, table);
-                }
-            }
-            RunType::Cell => {}
-        }
-    }
-    flush(&mut para, out);
-}
-
-fn heading_level(run: &Run, body: f32, max: u8) -> u8 {
-    let height = median_height(run);
-    let level = if body <= 0.0 || !height.is_finite() {
-        1
-    } else {
-        let ratio = height / body;
-        if ratio >= 1.7 {
-            1
-        } else if ratio >= 1.3 {
-            2
-        } else if ratio >= 1.1 {
-            3
-        } else {
-            4
-        }
-    };
-    level.min(max.max(1))
-}
-
-fn median_height(run: &Run) -> f32 {
-    let mut heights: Vec<f32> = run
-        .lines
-        .iter()
-        .flat_map(|l| l.words.iter())
-        .map(|w| w.rect.h)
-        .filter(|h| h.is_finite() && *h > 0.0)
-        .collect();
-    if heights.is_empty() {
-        return 0.0;
-    }
-    heights.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    heights[heights.len() / 2]
+    blocks::flows_to_markdown(pages, options)
 }
 
 /// The text of a run: its lines joined, with line-end hyphens undone.
 pub fn run_text(run: &Run, options: &Options) -> String {
     let mut s = String::new();
     for line in &run.lines {
-        let text = words_text(&line.words);
+        let text = blocks::words_text(&line.words);
         if text.is_empty() {
             continue;
         }
         if s.is_empty() {
             s.push_str(&text);
-        } else if options.dehyphenate && ends_with_hyphenation(&s) {
+        } else if options.dehyphenate && blocks::ends_with_hyphenation(&s) {
             s.pop();
             s.push_str(&text);
         } else {
             s.push(' ');
             s.push_str(&text);
-        }
-    }
-    s
-}
-
-fn ends_with_hyphenation(s: &str) -> bool {
-    // A hyphen inside a line ("well- known") is not hyphenation, and a line
-    // ending in "--" is a dash; a single trailing hyphen after a lowercase
-    // letter is.
-    if !s.ends_with('-') || s.ends_with("--") {
-        return false;
-    }
-    let before = s[..s.len() - 1].chars().next_back();
-    matches!(before, Some(c) if c.is_lowercase())
-}
-
-fn words_text(words: &[Word]) -> String {
-    let mut s = String::new();
-    for word in words {
-        let text = word.text.trim();
-        if text.is_empty() {
-            continue;
-        }
-        if !s.is_empty() {
-            s.push(' ');
-        }
-        s.push_str(text);
-    }
-    s
-}
-
-/// A table's cells as escaped strings, row by row, with rows that hold no
-/// text at all dropped and every row padded to `columns`.
-fn table_rows(table: &TableRun) -> Vec<Vec<String>> {
-    let columns = table.columns;
-    let mut rows: Vec<Vec<String>> = vec![];
-    for row in &table.rows {
-        let mut cells: Vec<String> = (0..columns)
-            .map(|c| {
-                row.get(c)
-                    .and_then(|cell| cell.as_ref())
-                    .map(|cell| escape_cell(&cell.text))
-                    .unwrap_or_default()
-            })
-            .collect();
-        if cells.iter().all(|c| c.is_empty()) {
-            continue;
-        }
-        cells.resize(columns, String::new());
-        rows.push(cells);
-    }
-    rows
-}
-
-fn table_text(table: &TableRun) -> String {    let mut s = String::new();
-    for row in &table.rows {
-        for cell in row.iter().flatten() {
-            let text = cell.text.trim();
-            if text.is_empty() {
-                continue;
-            }
-            if !s.is_empty() {
-                s.push(' ');
-            }
-            s.push_str(text);
-        }
-    }
-    s
-}
-
-fn write_table(out: &mut String, table: &TableRun) {
-    let columns = table.columns;
-    if columns == 0 {
-        return;
-    }
-    let rows = table_rows(table);
-    if rows.is_empty() {
-        return;
-    }
-
-    write_row(out, &rows[0]);
-    out.push('|');
-    for _ in 0..columns {
-        out.push_str(" --- |");
-    }
-    out.push('\n');
-    for row in &rows[1..] {
-        write_row(out, row);
-    }
-    out.push('\n');
-}
-
-fn write_row(out: &mut String, cells: &[String]) {
-    out.push('|');
-    for cell in cells {
-        out.push(' ');
-        out.push_str(cell);
-        out.push_str(" |");
-    }
-    out.push('\n');
-}
-
-fn escape_cell(text: &str) -> String {
-    let mut s = String::with_capacity(text.len());
-    let mut space = false;
-    for c in text.trim().chars() {
-        match c {
-            '|' => {
-                if space && !s.is_empty() {
-                    s.push(' ');
-                }
-                space = false;
-                s.push_str("\\|");
-            }
-            c if c.is_whitespace() => space = true,
-            c => {
-                if space && !s.is_empty() {
-                    s.push(' ');
-                }
-                space = false;
-                s.push(c);
-            }
         }
     }
     s

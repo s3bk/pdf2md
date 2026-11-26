@@ -24,7 +24,10 @@ fn main() {
     if let Some(names) = file.trailer.root.names.as_ref() {
         if let Some(dests) = names.data().dests.as_ref() {
             let _ = dests.walk(&file, &mut |name, dest: &Option<Dest>| {
-                named.insert(name.as_bytes().to_vec(), dest.as_ref().and_then(|d| d.page).map(|p| p.get_inner()));
+                named.insert(
+                    name.as_bytes().to_vec(),
+                    dest.as_ref().and_then(|d| d.page).map(|p| p.get_inner()),
+                );
             });
         }
     }
@@ -32,9 +35,21 @@ fn main() {
     let mut out = String::new();
     let mut count = 0usize;
     let mut depth_bad = 0usize;
-    let entries = walk(&file, file.trailer.root.outlines.as_ref().and_then(|o| o.first), 0, &page_nr, &named, &mut out, &mut count, &mut depth_bad);
+    let entries = walk(
+        &file,
+        file.trailer.root.outlines.as_ref().and_then(|o| o.first),
+        0,
+        &page_nr,
+        &named,
+        &mut out,
+        &mut count,
+        &mut depth_bad,
+    );
 
-    eprintln!("pages={} entries={count} unresolved={entries} depth-limit={depth_bad}", page_nr.len());
+    eprintln!(
+        "pages={} entries={count} unresolved={entries} depth-limit={depth_bad}",
+        page_nr.len()
+    );
     match std::env::args().nth(2) {
         Some(out_path) => {
             if let Err(e) = std::fs::write(&out_path, out) {
@@ -85,13 +100,26 @@ fn walk<R: Resolve>(
             Some(n) => out.push_str(&format!("  ·  {n}\n")),
             None => out.push('\n'),
         }
-        unresolved += walk(r, it.first, depth + 1, page_nr, named, out, count, depth_bad);
+        unresolved += walk(
+            r,
+            it.first,
+            depth + 1,
+            page_nr,
+            named,
+            out,
+            count,
+            depth_bad,
+        );
         item = it.next;
     }
     unresolved
 }
 
-fn dest_ref<R: Resolve>(item: &OutlineItem, r: &R, named: &HashMap<Vec<u8>, Option<PlainRef>>) -> Option<PlainRef> {
+fn dest_ref<R: Resolve>(
+    item: &OutlineItem,
+    r: &R,
+    named: &HashMap<Vec<u8>, Option<PlainRef>>,
+) -> Option<PlainRef> {
     if let Some(d) = &item.action {
         if let Some(d) = &d.d {
             return named_dest(d, named);

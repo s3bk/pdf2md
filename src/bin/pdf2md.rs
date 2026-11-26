@@ -8,6 +8,7 @@
 //!   --page-comments    emit <!-- page N -->
 //!   --max-heading N    deepest heading level to emit (default: 3)
 //!   --no-dehyphenate   keep line-end hyphens
+//!   --no-merge-pages   do not join text a page break cut in two
 //!   --skip-errors      skip pages that fail to extract (reported on stderr)
 //! ```
 //!
@@ -23,7 +24,8 @@ use pdf_text::entry::Flow;
 fn usage() -> ExitCode {
     eprintln!(
         "usage: pdf2md [--pages A-B] [--page-break none|rule|html] [--page-comments]\n\
-         \x20             [--max-heading N] [--no-dehyphenate] <input.pdf> [output.md]"
+         \x20             [--max-heading N] [--no-dehyphenate] [--no-merge-pages]\n\
+         \x20             <input.pdf> [output.md]"
     );
     ExitCode::from(2)
 }
@@ -42,7 +44,9 @@ fn main() -> ExitCode {
                 return ExitCode::SUCCESS;
             }
             "--pages" => {
-                let Some(spec) = args.next() else { return usage() };
+                let Some(spec) = args.next() else {
+                    return usage();
+                };
                 match parse_pages(&spec) {
                     Some(p) => pages = Some(p),
                     None => {
@@ -52,7 +56,9 @@ fn main() -> ExitCode {
                 }
             }
             "--page-break" => {
-                let Some(kind) = args.next() else { return usage() };
+                let Some(kind) = args.next() else {
+                    return usage();
+                };
                 options.page_break = match kind.as_str() {
                     "none" => PageBreak::None,
                     "rule" => PageBreak::Rule,
@@ -71,6 +77,7 @@ fn main() -> ExitCode {
                 options.max_heading_level = n;
             }
             "--no-dehyphenate" => options.dehyphenate = false,
+            "--no-merge-pages" => options.merge_pages = false,
             "--skip-errors" => skip_errors = true,
             _ if arg.starts_with('-') && arg != "-" => {
                 eprintln!("pdf2md: unknown option {arg:?}");
@@ -107,9 +114,10 @@ fn main() -> ExitCode {
         if nr < first {
             continue;
         }
-        let run = page
-            .map_err(|e| e.to_string())
-            .and_then(|page| pdf_text::run_cached(&file, &page, &resolver, &mut document, &cache).map_err(|e| e.to_string()));
+        let run = page.map_err(|e| e.to_string()).and_then(|page| {
+            pdf_text::run_cached(&file, &page, &resolver, &mut document, &cache)
+                .map_err(|e| e.to_string())
+        });
         match run {
             Ok(flow) => flows.push(flow),
             Err(e) if skip_errors => {
