@@ -9,6 +9,7 @@
 //!   --max-heading N    deepest heading level to emit (default: 3)
 //!   --no-dehyphenate   keep line-end hyphens
 //!   --no-merge-pages   do not join text a page break cut in two
+//!   --images DIR       write the images of the selected pages into DIR
 //!   --skip-errors      skip pages that fail to extract (reported on stderr)
 //! ```
 //!
@@ -25,6 +26,7 @@ fn usage() -> ExitCode {
     eprintln!(
         "usage: pdf2md [--pages A-B] [--page-break none|rule|html] [--page-comments]\n\
          \x20             [--max-heading N] [--no-dehyphenate] [--no-merge-pages]\n\
+         \x20             [--images DIR]\n\
          \x20             <input.pdf> [output.md]"
     );
     ExitCode::from(2)
@@ -34,6 +36,7 @@ fn main() -> ExitCode {
     let mut options = Options::default();
     let mut pages: Option<(usize, usize)> = None;
     let mut skip_errors = false;
+    let mut images: Option<String> = None;
     let mut positional: Vec<String> = vec![];
 
     let mut args = std::env::args().skip(1);
@@ -79,6 +82,12 @@ fn main() -> ExitCode {
             "--no-dehyphenate" => options.dehyphenate = false,
             "--no-merge-pages" => options.merge_pages = false,
             "--skip-errors" => skip_errors = true,
+            "--images" => {
+                let Some(dir) = args.next() else {
+                    return usage();
+                };
+                images = Some(dir);
+            }
             _ if arg.starts_with('-') && arg != "-" => {
                 eprintln!("pdf2md: unknown option {arg:?}");
                 return usage();
@@ -149,6 +158,42 @@ fn main() -> ExitCode {
             }
         }
     }
+    if let Some(dir) = images {
+        let dir = std::path::PathBuf::from(dir);
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            eprintln!("pdf2md: cannot create {}: {e}", dir.display());
+            return ExitCode::FAILURE;
+        }
+        let found = match pdf2md::to_images(&file, None) {
+            Ok(found) => found,
+            Err(e) => {
+                eprintln!("pdf2md: cannot extract images: {e}");
+                return ExitCode::FAILURE;
+            }
+        };
+        let mut written = 0usize;
+        for image in found
+            .images
+            .iter()
+            .filter(|i| (first..=last).contains(&i.page))
+        {
+            match image.data {
+                Ok(ref bytes) => {
+                    let path = dir.join(&image.file_name);
+                    match std::fs::write(&path, bytes) {
+                        Ok(()) => written += 1,
+                        Err(e) => eprintln!("pdf2md: cannot write {}: {e}", path.display()),
+                    }
+                }
+                Err(ref e) => eprintln!("pdf2md: page {}: {e}", image.page),
+            }
+        }
+        for warning in &found.warnings {
+            eprintln!("pdf2md: {warning}");
+        }
+        eprintln!("{} image(s) → {}", written, dir.display());
+    }
+
     ExitCode::SUCCESS
 }
 

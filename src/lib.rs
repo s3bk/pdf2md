@@ -14,6 +14,7 @@
 //! ```
 
 mod blocks;
+mod images;
 
 use pdf::backend::Backend;
 use pdf::file::CachedFile;
@@ -21,6 +22,7 @@ use pdf::object::{Page, Resolve};
 use pdf::PdfError;
 use pdf_text::entry::{Flow, Run};
 
+pub use images::{images_file, to_images, Image, Images};
 pub use pdf_text::entry::{Line, Word};
 
 /// How the end of a PDF page is marked in the output.

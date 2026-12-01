@@ -7,7 +7,8 @@ streams) from the [pdf-rs](https://github.com/pdf-rs/pdf) family.
 
 Still early: the output is plain Markdown with headings, paragraphs and pipe
 tables. No bold/italic (font names are not mapped to emphasis yet), no lists, no
-images, no links.
+links. Images are extracted separately (see [Images](#images)), not placed in
+the Markdown.
 
 ## Library
 
@@ -64,15 +65,59 @@ std::fs::write("out.md", md)?;
   read into the line below it is cut out of it. A short repeated line is kept:
   it is as likely a title ("Problem 1", "Chapter 4") as furniture.
 
+### Images
+
+`images_file(path, pages)` and `to_images(&file, pages)` return the images of a
+document or of the pages listed (`pages` is 1-based, like `Options::first_page`;
+`None` = all):
+
+```rust
+let images = pdf2md::images_file("input.pdf", None)?;
+for image in &images.images {
+    println!("{} p.{} {}x{}", image.file_name, image.page, image.width, image.height);
+    if let Ok(ref bytes) = image.data {
+        std::fs::write(&image.file_name, bytes)?;
+    }
+}
+```
+
+```rust
+pub struct Images {
+    pub pages: usize,          // pages in the document
+    pub images: Vec<Image>,
+    pub warnings: Vec<String>, // pages whose images could not be walked
+}
+
+pub struct Image {
+    pub page: usize,           // 1-based
+    pub name: Option<String>,  // /XObject name, None for an inline image
+    pub width: u32,
+    pub height: u32,
+    pub file_name: String,     // page0007-01-Im1.jpg, unique within one call
+    pub mime: &'static str,
+    pub encoded: bool,         // bytes are the image as stored
+    pub data: Result<Vec<u8>, String>,
+}
+```
+
+An image stored in a container is copied out as it is — a JPEG stays a JPEG,
+JPEG 2000 and JBIG2 stay what they are — and raw samples are encoded to PNG.
+An image that cannot be decoded is still listed, with the reason in `data`.
+Placement, clipping and the transformation matrix are not applied, and a
+stencil `/Mask` is ignored; images inside form XObjects are found, and an image
+used on several pages is reported once per page.
+
 ## Binary
 
 ```text
 pdf2md [--pages 2-5] [--page-break none|rule|html] [--page-comments]
        [--max-heading N] [--no-dehyphenate] [--no-merge-pages]
+       [--images DIR]
        <input.pdf> [output.md]
 ```
 
-Without `output.md` the Markdown goes to stdout.
+Without `output.md` the Markdown goes to stdout. `--images DIR` writes the
+images of the selected pages into `DIR`; names and failures go to stderr.
 
 ## Requirements
 
@@ -87,9 +132,10 @@ development checkout, in that order, and does nothing if the variable is set.
 Nothing here is platform-specific: no `cfg(unix)`, no C dependencies, no
 system libraries. Two things are about *reaching* the sources, not compiling:
 
-* The four crates come from Sebastian's forks over **ssh** (`pdf`, `pdf_text`,
-  `pdf_render`, and through them `font`). The machine needs a key GitHub
-  accepts (`ssh -T git@github.com`).
+* The crates come from the pdf-rs repositories and Sebastian's forks over
+  **https** (`pdf` from `pdf-rs/pdf`; `pdf_text`, and `pdf_extract` from
+  `s3bk/pdf`) and over **ssh** (`pdf_render`, and through it `font`). For the
+  ssh part the machine needs a key GitHub accepts (`ssh -T git@github.com`).
 * `.cargo/config.toml` sets `net.git-fetch-with-cli = true`. Cargo's built-in
   git client has no ssh-agent, so on macOS (key in the agent, or a passphrase)
   it cannot fetch `ssh://git@github.com/...` and the build stops at
@@ -106,7 +152,7 @@ if Xcode's Command Line Tools are missing, `xcode-select --install` first.
 * A page's tables are whatever `pdf_text`'s line splitter thinks a table is; a
   formula with wide gaps can come out as a one-row table. Rows/columns are not
   re-checked against column x positions.
-* No lists, links, footnotes or images.
+* No lists, links or footnotes; images are extracted, not placed in the text.
 * Text within a word can pick up a spurious space where glyph positions jump
   ("AMENDM ENTS").
 

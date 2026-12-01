@@ -19,6 +19,10 @@ keywords = ["pdf", "markdown", "text", "convert"]
 # same commit that `pdf_render` and the patch below name.
 pdf = { git = "https://github.com/pdf-rs/pdf", features = ["cache"] }
 pdf_text = { git = "https://github.com/s3bk/pdf_text.git", branch = "master" }
+# Image extraction lives in `pdf_extract`, a member of the `pdf` workspace:
+# it is fetched from the same repository the patch below redirects, so there
+# is still one copy of `pdf` in the graph.
+pdf_extract = { git = "https://github.com/s3bk/pdf", features = [] }
 
 [patch."https://github.com/s3bk/pdf"]
 pdf = { git = "https://github.com/pdf-rs/pdf" }
