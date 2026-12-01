@@ -19,10 +19,12 @@ keywords = ["pdf", "markdown", "text", "convert"]
 # same commit that `pdf_render` and the patch below name.
 pdf = { git = "https://github.com/pdf-rs/pdf", features = ["cache"] }
 pdf_text = { git = "https://github.com/s3bk/pdf_text.git", branch = "master" }
-# Image extraction lives in `pdf_extract`, a member of the `pdf` workspace:
-# it is fetched from the same repository the patch below redirects, so there
-# is still one copy of `pdf` in the graph.
-pdf_extract = { git = "https://github.com/s3bk/pdf", features = [] }
+# Image extraction lives in `pdf_extract`, a member of the `pdf` workspace.
+# Named with the same spec as every other member of the chain uses for `pdf`
+# (the fork, branch master): a path dependency inside a git checkout takes the
+# source id of the spec that fetched the checkout, and two specs for one
+# commit are still two copies of `pdf` in a consumer's graph.
+pdf_extract = { git = "https://github.com/s3bk/pdf.git", branch = "master" }
 
 [patch."https://github.com/s3bk/pdf"]
 pdf = { git = "https://github.com/pdf-rs/pdf" }

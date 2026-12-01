@@ -1011,7 +1011,7 @@ dependencies = [
 [[package]]
 name = "pdf_extract"
 version = "0.1.0"
-source = "git+https://github.com/s3bk/pdf#1f1cb44b7353df4ec47aea28ba92dcaf968c4e34"
+source = "git+https://github.com/s3bk/pdf.git?branch=master#1f1cb44b7353df4ec47aea28ba92dcaf968c4e34"
 dependencies = [
  "log",
  "pdf",
